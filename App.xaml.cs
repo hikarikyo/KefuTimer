@@ -1,13 +1,10 @@
-﻿using System.Configuration;
-using System.Data;
-using System.Windows;
+﻿using System.Windows;
 
 namespace KefuTimer;
 
 /// <summary>
-/// Interaction logic for App.xaml
+/// App.xaml の相互作用ロジックを表します。
 /// </summary>
 public partial class App : Application
 {
 }
-

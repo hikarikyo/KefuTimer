@@ -1,360 +1,277 @@
-using System;
-using System.Collections.Generic; // Added for List
+using System.ComponentModel;
 using System.IO;
-using System.Linq;
-using System.Media;
 using System.Windows;
-using System.Windows.Controls; // Added for ComboBox
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using KefuTimer.Models;
+using KefuTimer.Services;
 
-namespace KefuTimer
+namespace KefuTimer;
+
+/// <summary>
+/// けふタイマーのメインウィンドウを表します。
+/// </summary>
+public partial class MainWindow : Window
 {
-    public partial class MainWindow : Window
+    private static readonly TimeSpan UiTickInterval = TimeSpan.FromMilliseconds(100);
+
+    private readonly DispatcherTimer _dispatcherTimer;
+    private readonly TimerEngine _timerEngine;
+    private readonly AudioService _audioService;
+
+    /// <summary>
+    /// <see cref="MainWindow"/> クラスの新しいインスタンスを初期化します。
+    /// </summary>
+    public MainWindow()
     {
-        private DispatcherTimer _timer;
-        private TimeSpan _timeRemaining;
-        private TimeSpan _initialTime;
-        private bool _timerRunning;
-        private bool _isOvertime = false; // Add this line
-        private MediaPlayer _mediaPlayer;
-        private MediaPlayer _timeUpMediaPlayer;
-        private List<string> _bgmFiles = new List<string>(); // Store full paths
-        private List<string> _chimeFiles = new List<string>(); // Store full paths
+        InitializeComponent();
 
-        public MainWindow()
+        _timerEngine = new TimerEngine();
+        _audioService = new AudioService();
+        _audioService.AudioPlaybackFailed += AudioService_AudioPlaybackFailed;
+
+        _dispatcherTimer = new DispatcherTimer
         {
-            InitializeComponent();
-            _initialTime = TimeSpan.FromMinutes(5);
-            _timeRemaining = _initialTime;
-            UpdateTimerDisplay();
-            _timer = new DispatcherTimer();
-            _timer.Interval = TimeSpan.FromSeconds(1);
-            _timer.Tick += Timer_Tick;
+            Interval = UiTickInterval
+        };
+        _dispatcherTimer.Tick += DispatcherTimer_Tick;
 
-            _mediaPlayer = new MediaPlayer();
-            _mediaPlayer.MediaEnded += MediaPlayer_MediaEnded;
+        Closing += MainWindow_Closing;
 
-            _timeUpMediaPlayer = new MediaPlayer();
+        LoadAndBindAudioFiles();
+        SyncUiState();
+    }
 
-            this.Closing += MainWindow_Closing;
+    private void LoadAndBindAudioFiles()
+    {
+        string baseDirectory = AppContext.BaseDirectory;
 
-            LoadAndBindAudioFiles();
+        // BGMファイル一覧を読み込んでComboBoxにバインド（SelectedIndex設定時にSelectionChangedで自動読み込み）
+        string bgmDirectory = Path.Combine(baseDirectory, "Music", "BGM");
+        IReadOnlyList<AudioTrack> bgmTracks = AudioService.LoadAudioTracks(bgmDirectory);
+        BGMComboBox.ItemsSource = bgmTracks;
+        if (bgmTracks.Count > 0)
+        {
+            BGMComboBox.SelectedIndex = 0;
         }
 
-        private void LoadAndBindAudioFiles()
+        // 終了音ファイル一覧を読み込んでComboBoxにバインド
+        string chimeDirectory = Path.Combine(baseDirectory, "Music", "CHIME");
+        IReadOnlyList<AudioTrack> chimeTracks = AudioService.LoadAudioTracks(chimeDirectory);
+        TimeUpComboBox.ItemsSource = chimeTracks;
+        if (chimeTracks.Count > 0)
         {
-            string baseDirectory = GetApplicationBaseDirectory();
+            TimeUpComboBox.SelectedIndex = 0;
+        }
+    }
 
-            // Load BGM files
-            string bgmDirectory = Path.Combine(baseDirectory, "Music", "BGM");
-            _bgmFiles = LoadAudioFiles(bgmDirectory);
-            BGMComboBox.ItemsSource = _bgmFiles.Select(Path.GetFileName).ToList();
-            if (_bgmFiles.Any())
-            {
-                BGMComboBox.SelectedIndex = 0;
-                _mediaPlayer.Open(new Uri(_bgmFiles[0]));
-            }
+    private void BGMComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (BGMComboBox.SelectedItem is AudioTrack selectedTrack)
+        {
+            bool shouldPlayImmediately = _timerEngine.Status == TimerStatus.Running;
+            _audioService.SelectBgm(selectedTrack, shouldPlayImmediately);
+        }
+    }
 
-            // Load Time-Up Sound files
-            string chimeDirectory = Path.Combine(baseDirectory, "Music", "CHIME");
-            _chimeFiles = LoadAudioFiles(chimeDirectory);
-            TimeUpComboBox.ItemsSource = _chimeFiles.Select(Path.GetFileName).ToList();
-            if (_chimeFiles.Any())
-            {
-                TimeUpComboBox.SelectedIndex = 0;
-                _timeUpMediaPlayer.Open(new Uri(_chimeFiles[0]));
-            }
+    private void TimeUpComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TimeUpComboBox.SelectedItem is AudioTrack selectedTrack)
+        {
+            _audioService.SelectChime(selectedTrack);
+        }
+    }
+
+    private void AudioService_AudioPlaybackFailed(object? sender, string message)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            MessageBox.Show(this, message, "けふタイマー", MessageBoxButton.OK, MessageBoxImage.Warning);
+        });
+    }
+
+    private void MainWindow_Closing(object? sender, CancelEventArgs e)
+    {
+        _dispatcherTimer.Stop();
+        _dispatcherTimer.Tick -= DispatcherTimer_Tick;
+        _audioService.AudioPlaybackFailed -= AudioService_AudioPlaybackFailed;
+        _audioService.Dispose();
+    }
+
+    private void DispatcherTimer_Tick(object? sender, EventArgs e)
+    {
+        bool isOvertimeEnabled = OvertimeModeCheckBox.IsChecked == true;
+        TimerTickResult result = _timerEngine.Tick(isOvertimeEnabled);
+        HandleTickResult(result);
+        SyncUiState();
+    }
+
+    private void HandleTickResult(TimerTickResult result)
+    {
+        if (result.TimeUpTriggered)
+        {
+            _audioService.PlayTimeUpSound();
         }
 
-        private string GetApplicationBaseDirectory()
+        if (result.EnteredOvertime)
         {
-            return AppContext.BaseDirectory;
+            // 時刻超過モードへ移行したタイミングでBGMを停止する
+            _audioService.StopBgm();
         }
 
-        private List<string> LoadAudioFiles(string directoryPath)
+        if (result.Completed)
         {
-            if (Directory.Exists(directoryPath))
-            {
-                return Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.TopDirectoryOnly)
-                                      .Where(s => s.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ||
-                                                  s.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ||
-                                                  s.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
-                                      .OrderBy(s => s)
-                                      .ToList();
-            }
-            return new List<string>();
+            _dispatcherTimer.Stop();
+            _audioService.StopBgm();
         }
+    }
 
-        private void BGMComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void StartPauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_timerEngine.IsRunning)
         {
-            if (BGMComboBox.SelectedIndex >= 0 && BGMComboBox.SelectedIndex < _bgmFiles.Count)
-            {
-                string selectedFile = _bgmFiles[BGMComboBox.SelectedIndex];
-                _mediaPlayer.Open(new Uri(selectedFile));
-                if (_timerRunning && !_isOvertime) // If timer is running and not in overtime, immediately play the new song
-                {
-                    _mediaPlayer.Play();
-                }
-            }
+            bool isOvertimeEnabled = OvertimeModeCheckBox.IsChecked == true;
+            TimerTickResult result = _timerEngine.Pause(isOvertimeEnabled);
+            _dispatcherTimer.Stop();
+            _audioService.PauseBgm();
+            HandleTickResult(result);
         }
-
-        private void TimeUpComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        else
         {
-            if (TimeUpComboBox.SelectedIndex >= 0 && TimeUpComboBox.SelectedIndex < _chimeFiles.Count)
+            if (!_timerEngine.Start())
             {
-                string selectedFile = _chimeFiles[TimeUpComboBox.SelectedIndex];
-                _timeUpMediaPlayer.Open(new Uri(selectedFile));
-            }
-        }
-
-        private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
-        {
-            _mediaPlayer.Stop();
-            _mediaPlayer.Close();
-            _timeUpMediaPlayer.Stop();
-            _timeUpMediaPlayer.Close();
-        }
-
-        private void MediaPlayer_MediaEnded(object? sender, EventArgs e)
-        {
-            _mediaPlayer.Position = TimeSpan.Zero;
-            _mediaPlayer.Play();
-        }
-
-        private void Timer_Tick(object? sender, EventArgs e)
-        {
-            // Normal countdown
-            if (_timeRemaining.TotalSeconds > 0 && !_isOvertime)
-            {
-                _timeRemaining = _timeRemaining.Subtract(TimeSpan.FromSeconds(1));
-                if (_initialTime.TotalSeconds > 0)
-                {
-                    taskbarItemInfo.ProgressValue = _timeRemaining.TotalSeconds / _initialTime.TotalSeconds;
-                }
-            }
-            // Time's up or overtime logic
-            else
-            {
-                // Transition to overtime
-                if (!_isOvertime)
-                {
-                    PlayTimeUpSound(); // Play sound at the moment it hits zero
-                    if (OvertimeModeCheckBox.IsChecked == true)
-                    {
-                        _isOvertime = true;
-                        _mediaPlayer.Stop(); // Stop BGM when entering overtime
-                        TimerDisplay.Foreground = Brushes.Red;
-                    }
-                    else
-                    {
-                        StopTimer(resetContent: true);
-                        return;
-                    }
-                }
-
-                // Overtime countdown
-                if (_isOvertime)
-                {
-                    if (_timeRemaining < new TimeSpan(0, 99, 59))
-                    {
-                        _timeRemaining = _timeRemaining.Add(TimeSpan.FromSeconds(1));
-                    }
-                    else
-                    {
-                        StopTimer(resetContent: true);
-                    }
-                }
-            }
-            UpdateTimerDisplay();
-        }
-
-        private void StopTimer(bool resetContent)
-        {
-            _timer.Stop();
-            _timerRunning = false;
-            _mediaPlayer.Stop();
-            if (resetContent)
-            {
-                StartPauseButton.Content = "開始";
-            }
-            taskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
-        }
-
-        private void PlayTimeUpSound()
-        {
-            if (_timeUpMediaPlayer.Source != null)
-            {
-                _timeUpMediaPlayer.Stop();
-                _timeUpMediaPlayer.Position = TimeSpan.Zero;
-                _timeUpMediaPlayer.Play();
-            }
-            else
-            {
-                SystemSounds.Exclamation.Play();
-            }
-        }
-
-
-        private void UpdateTimerDisplay()
-        {
-            if (_isOvertime)
-            {
-                TimerDisplay.Text = "+" + _timeRemaining.ToString(@"mm\:ss");
-            }
-            else
-            {
-                TimerDisplay.Text = _timeRemaining.ToString(@"mm\:ss");
-            }
-        }
-
-        private void StartPauseButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_timerRunning)
-            {
-                _timer.Stop();
-                _mediaPlayer.Pause();
-                StartPauseButton.Content = "開始";
-                taskbarItemInfo.ProgressState = TaskbarItemProgressState.Paused;
-            }
-            else
-            {
-                if (_initialTime.TotalSeconds <= 0 && !_isOvertime)
-                {
-                    return; // Do not start if time is zero and not in overtime
-                }
-                _timer.Start();
-                if (_mediaPlayer.Source != null && !_isOvertime) // Don't restart BGM in overtime
-                {
-                    _mediaPlayer.Play();
-                }
-                StartPauseButton.Content = "一時停止";
-                taskbarItemInfo.ProgressState = TaskbarItemProgressState.Normal;
-            }
-            _timerRunning = !_timerRunning;
-        }
-
-        private void ResetButton_Click(object sender, RoutedEventArgs e)
-        {
-            StopTimer(resetContent: true);
-            _isOvertime = false;
-            TimerDisplay.Foreground = SystemColors.ControlTextBrush; // Reset to default color
-            _timeRemaining = _initialTime;
-            UpdateTimerDisplay();
-        }
-
-        private void SetTimeButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_timerRunning)
-            {
-                MessageBox.Show("タイマー実行中は時間を変更できません。", "KefuTimer", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            if (int.TryParse(MinutesInput.Text, out int minutes) &&
-                int.TryParse(SecondsInput.Text, out int seconds))
+            _dispatcherTimer.Start();
+            if (_timerEngine.Status == TimerStatus.Running)
             {
-                if (minutes >= 0 && seconds >= 0 && seconds < 60)
-                {
-                    _initialTime = new TimeSpan(0, minutes, seconds);
-                    ResetToInitialTime();
-                }
-                else
-                {
-                    MessageBox.Show("無効な時間です。分は0以上、秒は0から59の範囲で入力してください。", "KefuTimer", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-            }
-            else
-            {
-                MessageBox.Show("無効な入力です。分と秒には数値を入力してください。", "KefuTimer", MessageBoxButton.OK, MessageBoxImage.Error);
+                _audioService.PlayBgm();
             }
         }
 
-        private void PresetButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_timerRunning)
-            {
-                MessageBox.Show("タイマー実行中は時間を変更できません。", "KefuTimer", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+        SyncUiState();
+    }
 
-            if (sender is Button button && int.TryParse(button.Tag.ToString(), out int minutes))
-            {
-                _initialTime = new TimeSpan(0, minutes, 0);
-                MinutesInput.Text = minutes.ToString("D2");
-                SecondsInput.Text = "00";
-                ResetToInitialTime();
-            }
-        }
-        
-        private void ResetToInitialTime()
+    private void ResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        ResetTimer();
+    }
+
+    private void SetTimeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_timerEngine.IsRunning)
         {
-            StopTimer(resetContent: true);
-            _isOvertime = false;
-            TimerDisplay.Foreground = SystemColors.ControlTextBrush;
-            _timeRemaining = _initialTime;
-            UpdateTimerDisplay();
+            MessageBox.Show(this, "タイマー実行中は時間を変更できません。", "けふタイマー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
 
-        private void UpdateMinutes(int change)
+        if (TimerEngine.TryParseDuration(MinutesInput.Text, SecondsInput.Text, out TimeSpan duration, out string errorMessage))
         {
-            if (int.TryParse(MinutesInput.Text, out int minutes))
-            {
-                minutes += change;
-                if (minutes < 0) minutes = 0;
-                MinutesInput.Text = minutes.ToString("D2");
-            }
+            ApplyNewInitialTime(duration);
+        }
+        else
+        {
+            MessageBox.Show(this, errorMessage, "けふタイマー", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void PresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_timerEngine.IsRunning)
+        {
+            MessageBox.Show(this, "タイマー実行中は時間を変更できません。", "けふタイマー", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
 
-        private void UpdateSeconds(int change)
+        if (sender is Button { Tag: not null } button &&
+            int.TryParse(button.Tag.ToString(), out int minutes))
         {
-            if (int.TryParse(SecondsInput.Text, out int seconds))
-            {
-                seconds += change;
-                if (seconds >= 60)
-                {
-                    UpdateMinutes(1);
-                    seconds = 0;
-                }
-                else if (seconds < 0)
-                {
-                    UpdateMinutes(-1);
-                    seconds = 59;
-                }
-                SecondsInput.Text = seconds.ToString("D2");
-            }
+            TimeSpan duration = TimeSpan.FromMinutes(minutes);
+            MinutesInput.Text = minutes.ToString("D2");
+            SecondsInput.Text = "00";
+            ApplyNewInitialTime(duration);
         }
+    }
 
-        private void MinutesIncrement_Click(object sender, RoutedEventArgs e) => UpdateMinutes(1);
-        private void MinutesDecrement_Click(object sender, RoutedEventArgs e) => UpdateMinutes(-1);
-        private void SecondsIncrement_Click(object sender, RoutedEventArgs e) => UpdateSeconds(1);
-        private void SecondsDecrement_Click(object sender, RoutedEventArgs e) => UpdateSeconds(-1);
+    private void ApplyNewInitialTime(TimeSpan duration)
+    {
+        _dispatcherTimer.Stop();
+        _audioService.StopBgm();
+        _timerEngine.SetInitialTime(duration);
+        SyncUiState();
+    }
 
-        private void AlwaysOnTopCheckBox_Checked(object sender, RoutedEventArgs e)
+    private void ResetTimer()
+    {
+        _dispatcherTimer.Stop();
+        _audioService.StopBgm();
+        _timerEngine.Reset();
+        SyncUiState();
+    }
+
+    private void SyncUiState()
+    {
+        TimerDisplay.Text = _timerEngine.FormatDisplayTime();
+
+        bool isOvertimeDisplay = _timerEngine.IsOvertime ||
+            (_timerEngine.Status == TimerStatus.Stopped && _timerEngine.OvertimeElapsed > TimeSpan.Zero);
+        TimerDisplay.Foreground = isOvertimeDisplay ? Brushes.Red : SystemColors.ControlTextBrush;
+
+        StartPauseButton.Content = _timerEngine.IsRunning ? "一時停止" : "開始";
+        TimeSettingsPanel.IsEnabled = !_timerEngine.IsRunning;
+
+        taskbarItemInfo.ProgressState = _timerEngine.Status switch
         {
-            this.Topmost = true;
-        }
+            TimerStatus.Running => TaskbarItemProgressState.Normal,
+            TimerStatus.Paused => TaskbarItemProgressState.Paused,
+            TimerStatus.OvertimeRunning => TaskbarItemProgressState.Error,
+            TimerStatus.OvertimePaused => TaskbarItemProgressState.Paused,
+            _ => TaskbarItemProgressState.None
+        };
+        taskbarItemInfo.ProgressValue = _timerEngine.ProgressValue;
+    }
 
-        private void AlwaysOnTopCheckBox_Unchecked(object sender, RoutedEventArgs e)
-        {
-            this.Topmost = false;
-        }
+    private void UpdateMinutes(int delta)
+    {
+        int currentMinutes = int.TryParse(MinutesInput.Text, out int parsed) ? parsed : 0;
+        int updatedMinutes = TimerEngine.AdjustMinutes(currentMinutes, delta);
+        MinutesInput.Text = updatedMinutes.ToString("D2");
+    }
 
-        private void MuteBGMCheckBox_Checked(object sender, RoutedEventArgs e)
-        {
-            if (_mediaPlayer != null)
-            {
-                _mediaPlayer.IsMuted = true;
-            }
-        }
+    private void UpdateSeconds(int delta)
+    {
+        int currentMinutes = int.TryParse(MinutesInput.Text, out int parsedMinutes) ? parsedMinutes : 0;
+        int currentSeconds = int.TryParse(SecondsInput.Text, out int parsedSeconds) ? parsedSeconds : 0;
+        (int updatedMinutes, int updatedSeconds) = TimerEngine.AdjustSeconds(currentMinutes, currentSeconds, delta);
+        MinutesInput.Text = updatedMinutes.ToString("D2");
+        SecondsInput.Text = updatedSeconds.ToString("D2");
+    }
 
-        private void MuteBGMCheckBox_Unchecked(object sender, RoutedEventArgs e)
-        {
-            if (_mediaPlayer != null)
-            {
-                _mediaPlayer.IsMuted = false;
-            }
-        }
+    private void MinutesIncrement_Click(object sender, RoutedEventArgs e) => UpdateMinutes(1);
+    private void MinutesDecrement_Click(object sender, RoutedEventArgs e) => UpdateMinutes(-1);
+    private void SecondsIncrement_Click(object sender, RoutedEventArgs e) => UpdateSeconds(1);
+    private void SecondsDecrement_Click(object sender, RoutedEventArgs e) => UpdateSeconds(-1);
+
+    private void AlwaysOnTopCheckBox_Checked(object sender, RoutedEventArgs e)
+    {
+        Topmost = true;
+    }
+
+    private void AlwaysOnTopCheckBox_Unchecked(object sender, RoutedEventArgs e)
+    {
+        Topmost = false;
+    }
+
+    private void MuteBGMCheckBox_Checked(object sender, RoutedEventArgs e)
+    {
+        _audioService.IsBgmMuted = true;
+    }
+
+    private void MuteBGMCheckBox_Unchecked(object sender, RoutedEventArgs e)
+    {
+        _audioService.IsBgmMuted = false;
     }
 }

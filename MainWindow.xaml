@@ -5,12 +5,16 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:KefuTimer"
         mc:Ignorable="d"
-        Title="けふタイマー" SizeToContent="WidthAndHeight" Background="#FFF0F0F0">
+        Title="けふタイマー"
+        SizeToContent="WidthAndHeight"
+        MinWidth="500"
+        MinHeight="400"
+        Background="#FFF0F0F0">
     <Window.TaskbarItemInfo>
         <TaskbarItemInfo x:Name="taskbarItemInfo" ProgressState="None" ProgressValue="0"/>
     </Window.TaskbarItemInfo>
     <Window.Resources>
-        <!-- Primary action button style (Start, Reset) -->
+        <!-- メイン操作ボタンスタイル（開始・リセット） -->
         <Style x:Key="PrimaryButton" TargetType="Button">
             <Setter Property="Background" Value="#FF007ACC"/>
             <Setter Property="Foreground" Value="White"/>
@@ -20,7 +24,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="3">
+                        <Border Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="3">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -30,13 +36,16 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter Property="Background" Value="#FF00BFFF"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!-- Secondary/settings button style -->
+        <!-- サブ操作・設定用ボタンスタイル -->
         <Style x:Key="SecondaryButton" TargetType="Button">
             <Setter Property="Background" Value="White"/>
             <Setter Property="Foreground" Value="#FF333333"/>
@@ -49,7 +58,11 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="3">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -60,6 +73,9 @@
                                 <Setter Property="Background" Value="#FFEEEEEE"/>
                                 <Setter Property="BorderBrush" Value="#FF999999"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -69,59 +85,89 @@
     <DockPanel>
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="設定">
-                <StackPanel>
-                    <TextBlock Text="BGM:" Margin="5,5,5,2"/>
-                    <ComboBox x:Name="BGMComboBox" Width="250" SelectionChanged="BGMComboBox_SelectionChanged" Margin="5,0,5,5"/>
-                    <Separator/>
-                    <TextBlock Text="終了音:" Margin="5,5,5,2"/>
-                    <ComboBox x:Name="TimeUpComboBox" Width="250" SelectionChanged="TimeUpComboBox_SelectionChanged" Margin="5,0,5,5"/>
-                </StackPanel>
+                <MenuItem StaysOpenOnClick="True" Background="Transparent" BorderThickness="0">
+                    <MenuItem.Header>
+                        <StackPanel>
+                            <TextBlock Text="BGM:" Margin="0,2,0,2"/>
+                            <ComboBox x:Name="BGMComboBox"
+                                      Width="250"
+                                      DisplayMemberPath="DisplayName"
+                                      SelectionChanged="BGMComboBox_SelectionChanged"
+                                      Margin="0,0,0,5"/>
+                            <Separator/>
+                            <TextBlock Text="終了音:" Margin="0,5,0,2"/>
+                            <ComboBox x:Name="TimeUpComboBox"
+                                      Width="250"
+                                      DisplayMemberPath="DisplayName"
+                                      SelectionChanged="TimeUpComboBox_SelectionChanged"
+                                      Margin="0,0,0,2"/>
+                        </StackPanel>
+                    </MenuItem.Header>
+                </MenuItem>
             </MenuItem>
         </Menu>
         <Grid Margin="20,10,20,20">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Border Background="White" CornerRadius="5" Padding="10" Margin="0,0,0,10">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,5">
-                            <Button Content="1分" Tag="1" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="2分" Tag="2" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="3分" Tag="3" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="4分" Tag="4" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="5分" Tag="5" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="6分" Tag="6" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="7分" Tag="7" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="8分" Tag="8" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="9分" Tag="9" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                            <Button Content="10分" Tag="10" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
-                        </StackPanel>
-                        <Separator Margin="0,5"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
-                            <Button Content="-" Width="30" Height="30" Click="MinutesDecrement_Click" Style="{StaticResource SecondaryButton}"/>
-                            <TextBox x:Name="MinutesInput" Width="50" Text="05" FontSize="24" TextAlignment="Center" Margin="2,0" VerticalContentAlignment="Center" BorderBrush="#FFABADB3"/>
-                            <Button Content="+" Width="30" Height="30" Click="MinutesIncrement_Click" Style="{StaticResource SecondaryButton}"/>
-                            <TextBlock Text="分" FontSize="24" VerticalAlignment="Center" Margin="5,0,10,0"/>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-                            <Button Content="-" Width="30" Height="30" Click="SecondsDecrement_Click" Style="{StaticResource SecondaryButton}"/>
-                            <TextBox x:Name="SecondsInput" Width="50" Text="00" FontSize="24" TextAlignment="Center" Margin="2,0" VerticalContentAlignment="Center" BorderBrush="#FFABADB3"/>
-                            <Button Content="+" Width="30" Height="30" Click="SecondsIncrement_Click" Style="{StaticResource SecondaryButton}"/>
-                            <TextBlock Text="秒" FontSize="24" VerticalAlignment="Center" Margin="5,0,10,0"/>
-                            
-                            <Button x:Name="SetTimeButton" Content="時間設定" Click="SetTimeButton_Click" Style="{StaticResource SecondaryButton}"/>
-                        </StackPanel>
+            <!-- 時間設定パネル（タイマー実行中は操作無効） -->
+            <Border x:Name="TimeSettingsPanel"
+                    Grid.Row="0"
+                    Background="White"
+                    CornerRadius="5"
+                    Padding="10"
+                    Margin="0,0,0,10"
+                    HorizontalAlignment="Center">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,5">
+                        <Button Content="1分" Tag="1" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="2分" Tag="2" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="3分" Tag="3" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="4分" Tag="4" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="5分" Tag="5" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="6分" Tag="6" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="7分" Tag="7" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="8分" Tag="8" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="9分" Tag="9" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
+                        <Button Content="10分" Tag="10" Click="PresetButton_Click" Style="{StaticResource SecondaryButton}"/>
                     </StackPanel>
-                </Border>
-                <Viewbox Height="130" Margin="0,0,0,10">
-                    <TextBlock x:Name="TimerDisplay" Text="00:00" FontWeight="Bold" HorizontalAlignment="Center"/>
-                </Viewbox>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button x:Name="StartPauseButton" Content="開始" Width="130" Height="50" Margin="0,0,10,0" Click="StartPauseButton_Click" FontSize="18" Style="{StaticResource PrimaryButton}"/>
-                    <Button x:Name="ResetButton" Content="リセット" Width="130" Height="50" Click="ResetButton_Click" FontSize="18" Style="{StaticResource PrimaryButton}"/>
+                    <Separator Margin="0,5"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
+                        <Button Content="-" Width="30" Height="30" Padding="0" Click="MinutesDecrement_Click" Style="{StaticResource SecondaryButton}"/>
+                        <TextBox x:Name="MinutesInput" Width="50" MaxLength="2" Text="05" FontSize="24" TextAlignment="Center" Margin="2,0" VerticalContentAlignment="Center" BorderBrush="#FFABADB3"/>
+                        <Button Content="+" Width="30" Height="30" Padding="0" Click="MinutesIncrement_Click" Style="{StaticResource SecondaryButton}"/>
+                        <TextBlock Text="分" FontSize="24" VerticalAlignment="Center" Margin="5,0,10,0"/>
+
+                        <Button Content="-" Width="30" Height="30" Padding="0" Click="SecondsDecrement_Click" Style="{StaticResource SecondaryButton}"/>
+                        <TextBox x:Name="SecondsInput" Width="50" MaxLength="2" Text="00" FontSize="24" TextAlignment="Center" Margin="2,0" VerticalContentAlignment="Center" BorderBrush="#FFABADB3"/>
+                        <Button Content="+" Width="30" Height="30" Padding="0" Click="SecondsIncrement_Click" Style="{StaticResource SecondaryButton}"/>
+                        <TextBlock Text="秒" FontSize="24" VerticalAlignment="Center" Margin="5,0,10,0"/>
+
+                        <Button x:Name="SetTimeButton" Content="時間設定" Click="SetTimeButton_Click" Style="{StaticResource SecondaryButton}"/>
+                    </StackPanel>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,20,0,0" HorizontalAlignment="Center">
-                    <CheckBox x:Name="AlwaysOnTopCheckBox" Content="常に最前面に表示" Margin="0,0,10,0" Checked="AlwaysOnTopCheckBox_Checked" Unchecked="AlwaysOnTopCheckBox_Unchecked" Foreground="Gray" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="MuteBGMCheckBox" Content="BGMをミュート" Margin="10,0,0,0" Checked="MuteBGMCheckBox_Checked" Unchecked="MuteBGMCheckBox_Unchecked" Foreground="Gray" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="OvertimeModeCheckBox" Content="時刻超過モード" Margin="10,0,0,0" Foreground="Gray" VerticalAlignment="Center"/>
-                </StackPanel>
+            </Border>
+
+            <!-- ウィンドウサイズに合わせて伸縮するタイマー表示 -->
+            <Viewbox Grid.Row="1" MinHeight="130" Stretch="Uniform" Margin="0,0,0,10">
+                <TextBlock x:Name="TimerDisplay" Text="05:00" FontWeight="Bold" HorizontalAlignment="Center"/>
+            </Viewbox>
+
+            <!-- 開始・一時停止 / リセットボタン -->
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
+                <Button x:Name="StartPauseButton" Content="開始" Width="130" Height="50" Margin="0,0,10,0" Click="StartPauseButton_Click" FontSize="18" Style="{StaticResource PrimaryButton}"/>
+                <Button x:Name="ResetButton" Content="リセット" Width="130" Height="50" Click="ResetButton_Click" FontSize="18" Style="{StaticResource PrimaryButton}"/>
+            </StackPanel>
+
+            <!-- 各種オプション -->
+            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,20,0,0" HorizontalAlignment="Center">
+                <CheckBox x:Name="AlwaysOnTopCheckBox" Content="常に最前面に表示" Margin="0,0,10,0" Checked="AlwaysOnTopCheckBox_Checked" Unchecked="AlwaysOnTopCheckBox_Unchecked" Foreground="Gray" VerticalAlignment="Center"/>
+                <CheckBox x:Name="MuteBGMCheckBox" Content="BGMをミュート" Margin="10,0,0,0" Checked="MuteBGMCheckBox_Checked" Unchecked="MuteBGMCheckBox_Unchecked" Foreground="Gray" VerticalAlignment="Center"/>
+                <CheckBox x:Name="OvertimeModeCheckBox" Content="時刻超過モード" Margin="10,0,0,0" Foreground="Gray" VerticalAlignment="Center"/>
             </StackPanel>
         </Grid>
     </DockPanel>
